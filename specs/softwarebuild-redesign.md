@@ -183,7 +183,7 @@ type LeaseSpec struct {
   managed by the Workspace controller via `BuildCachePVCName` in WorkspaceStatus, not
   by individual builds.
 
-  **K8s abstraction:** The CLI exposes this as `--cache-pvc <name>`, but in practice
+  **K8s abstraction:** The CLI exposes this as `--cache <name>`, but in practice
   users set `--workspace <name>` and the cache PVC is resolved automatically. The CLI
   flag exists for users operating without workspaces (e.g., one-off builds in CI). The
   PVC name is an opaque string from the user's perspective; they do not need to
@@ -265,7 +265,10 @@ at the export destination (including the `@sha256:...` digest for reproducibilit
 `ExporterSelector` and `Cmd` can be set directly on LeaseSpec or resolved from
 `OperatorConfig.Spec.Targets[target]`. Direct values on the CRD override the target
 mapping. This allows per-build override without changing the cluster-wide target
-configuration.
+configuration. Note that a `Cmd` override on the Build CR grants the CR author the
+ability to execute arbitrary commands on the Jumpstarter exporter infrastructure.
+Cluster administrators should restrict Build CR creation via RBAC if `Cmd` override
+must be limited to trusted users.
 
 `Duration` is the lease duration in `HH:MM:SS` format. Defaults to
 `OperatorConfig.Jumpstarter.DefaultLeaseDuration` (default: `03:00:00`).
@@ -748,10 +751,9 @@ bob build <source>                 # produce artifact from source
     --deploy [<target>]            # also deploy to device
     --workspace <name>             # workspace context
     --cache <name>                 # build cache (named volume for reuse across builds)
-    -o <path>                      # download artifact locally
     -f, --follow                   # follow build logs (default: true)
     -w, --wait                     # wait for completion
-    -o json                        # machine-readable output (for agents/CI)
+    -o table|json|yaml             # output format (for agents/CI)
 
 bob push <build-name> <dest>       # publish existing artifact to registry
     --sign [keyless|<secret>]      # sign during push
@@ -797,7 +799,6 @@ bob workspace ...                  # developer workspace management
 | `bob build` | `--deploy` | Deploy artifact to hardware after push. Adds the validate lifecycle phase. | `lease` (resolved from OperatorConfig target). |
 | `bob build` | `--workspace` | Associate the build with a named workspace for cache and lease reuse. | `workspace` |
 | `bob build` | `--cache` | Named build cache for reuse across builds. Usually inferred from workspace. | `buildCachePVC` |
-| `bob build` | `-o <path>` | Download the build artifact to a local path after completion. | CLI downloads via Build API file server. |
 | `bob build` | `--follow` | Stream build logs to the terminal. Default: true for interactive, false for `-o json`. | CLI streams Tekton TaskRun logs via Build API. |
 | `bob build` | `--wait` | Block until the build completes. Implied by `--follow`. Useful with `-o json` for CI. | CLI polls Build CR status. |
 | `bob push` | `<build-name>` | Name of a completed build whose artifact should be published. | Reads artifact from build storage, triggers push pipeline step. |
