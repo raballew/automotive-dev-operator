@@ -1181,6 +1181,15 @@ concerns configured by administrators. The CRD API handles gate 4 (build) and ga
 (what to build, where to push, what to validate), not what the platform enforces
 (policy gates, signing requirements, promotion rules).
 
+**Mechanism for injecting external gates:** Administrators add pre-build and post-build
+Tekton tasks to the pipeline template by annotating the Pipeline with
+`automotive.sdv.cloud.redhat.com/unmanaged=true` (which prevents the operator from
+overwriting their changes) and editing the Pipeline spec directly to insert additional
+tasks. The operator-generated Pipeline provides the build and V&V stages; the
+administrator extends it with tasks for static analysis, dependency scanning, SBOM
+generation, and other gates. This preserves the operator's lifecycle management while
+giving administrators full control over the pipeline shape.
+
 ### Agentic design
 
 AI agents (LLM-based coding assistants, autonomous CI agents, PR bots) are first-class
