@@ -49,15 +49,32 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
+	opConfig := r.loadOperatorConfig(ctx)
+	if !isSoftwareBuildsEnabled(opConfig) {
+		sb.Status.Phase = automotivev1alpha1.SoftwareBuildPhaseFailed
+		sb.Status.FailureReason = "SoftwareBuildsDisabled"
+		meta.SetStatusCondition(&sb.Status.Conditions, metav1.Condition{
+			Type:               conditionReady,
+			Status:             metav1.ConditionFalse,
+			Reason:             "SoftwareBuildsDisabled",
+			Message:            "SoftwareBuilds feature is not enabled in OperatorConfig",
+			ObservedGeneration: sb.Generation,
+		})
+		if statusErr := r.Status().Update(ctx, &sb); statusErr != nil {
+			return ctrl.Result{}, fmt.Errorf("updating status for disabled feature: %w", statusErr)
+		}
+		return ctrl.Result{}, nil
+	}
+
 	if sb.Status.PipelineRunName == "" {
-		return r.createPipelineRun(ctx, logger, &sb)
+		return r.createPipelineRun(ctx, logger, &sb, opConfig)
 	}
 
 	return r.syncStatus(ctx, logger, &sb)
 }
 
-func (r *Reconciler) createPipelineRun(ctx context.Context, logger logr.Logger, sb *automotivev1alpha1.SoftwareBuild) (ctrl.Result, error) {
-	config := r.loadBuildConfig(ctx)
+func (r *Reconciler) createPipelineRun(ctx context.Context, logger logr.Logger, sb *automotivev1alpha1.SoftwareBuild, opConfig *automotivev1alpha1.OperatorConfig) (ctrl.Result, error) {
+	config := buildConfigFromOperatorConfig(opConfig)
 	pr := tasks.GenerateSoftwareBuildPipelineRun(sb, config, r.OperatorNamespace)
 
 	if err := controllerutil.SetControllerReference(sb, pr, r.Scheme); err != nil {
@@ -194,12 +211,16 @@ func buildStageStatuses(pr *tektonv1.PipelineRun) []automotivev1alpha1.SoftwareB
 	return stages
 }
 
-func (r *Reconciler) loadBuildConfig(ctx context.Context) *tasks.BuildConfig {
+func (r *Reconciler) loadOperatorConfig(ctx context.Context) *automotivev1alpha1.OperatorConfig {
 	var opConfig automotivev1alpha1.OperatorConfig
 	if err := r.Get(ctx, types.NamespacedName{Name: "default", Namespace: r.OperatorNamespace}, &opConfig); err != nil {
 		return nil
 	}
-	if opConfig.Spec.SoftwareBuilds == nil {
+	return &opConfig
+}
+
+func buildConfigFromOperatorConfig(opConfig *automotivev1alpha1.OperatorConfig) *tasks.BuildConfig {
+	if opConfig == nil || opConfig.Spec.SoftwareBuilds == nil {
 		return nil
 	}
 	return &tasks.BuildConfig{
@@ -207,6 +228,12 @@ func (r *Reconciler) loadBuildConfig(ctx context.Context) *tasks.BuildConfig {
 		BuildTimeoutMinutes: opConfig.Spec.SoftwareBuilds.BuildTimeoutMinutes,
 		DefaultImage:        opConfig.Spec.SoftwareBuilds.DefaultImage,
 	}
+}
+
+func isSoftwareBuildsEnabled(opConfig *automotivev1alpha1.OperatorConfig) bool {
+	return opConfig != nil &&
+		opConfig.Spec.SoftwareBuilds != nil &&
+		opConfig.Spec.SoftwareBuilds.Enabled
 }
 
 // SetupWithManager sets up the controller with the Manager.

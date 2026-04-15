@@ -285,6 +285,53 @@ func TestMapPipelineRunPhase_RunningWithStartTime(t *testing.T) {
 	}
 }
 
+func TestIsSoftwareBuildsEnabled(t *testing.T) {
+	if isSoftwareBuildsEnabled(nil) {
+		t.Error("nil OperatorConfig should return false")
+	}
+
+	opConfig := &automotivev1alpha1.OperatorConfig{}
+	if isSoftwareBuildsEnabled(opConfig) {
+		t.Error("nil SoftwareBuilds should return false")
+	}
+
+	opConfig.Spec.SoftwareBuilds = &automotivev1alpha1.SoftwareBuildsConfig{Enabled: false}
+	if isSoftwareBuildsEnabled(opConfig) {
+		t.Error("disabled SoftwareBuilds should return false")
+	}
+
+	opConfig.Spec.SoftwareBuilds.Enabled = true
+	if !isSoftwareBuildsEnabled(opConfig) {
+		t.Error("enabled SoftwareBuilds should return true")
+	}
+}
+
+func TestBuildConfigFromOperatorConfig(t *testing.T) {
+	if buildConfigFromOperatorConfig(nil) != nil {
+		t.Error("nil OperatorConfig should return nil")
+	}
+
+	opConfig := &automotivev1alpha1.OperatorConfig{}
+	if buildConfigFromOperatorConfig(opConfig) != nil {
+		t.Error("nil SoftwareBuilds should return nil")
+	}
+
+	opConfig.Spec.SoftwareBuilds = &automotivev1alpha1.SoftwareBuildsConfig{
+		PVCSize:      "5Gi",
+		DefaultImage: "fedora:40",
+	}
+	bc := buildConfigFromOperatorConfig(opConfig)
+	if bc == nil {
+		t.Fatal("expected non-nil BuildConfig")
+	}
+	if bc.PVCSize != "5Gi" {
+		t.Errorf("expected PVCSize 5Gi, got %q", bc.PVCSize)
+	}
+	if bc.DefaultImage != "fedora:40" {
+		t.Errorf("expected DefaultImage fedora:40, got %q", bc.DefaultImage)
+	}
+}
+
 func TestBuildStageStatuses(t *testing.T) {
 	pr := &tektonv1.PipelineRun{
 		Status: tektonv1.PipelineRunStatus{
