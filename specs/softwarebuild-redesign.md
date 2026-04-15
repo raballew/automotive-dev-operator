@@ -978,7 +978,12 @@ endpoint. jmp's client config stores the gRPC endpoint and authentication token 
 the Jumpstarter service. Both services are backed by the same identity provider,
 so a user who has authenticated with one is recognized by the other.
 
-**Shared login/logout flow:**
+**Shared login/logout flow:** "Shared" here means shared identity provider,
+not single sign-on. bob and jmp authenticate against the same OIDC provider but
+maintain separate token caches because they access different services (REST API vs
+gRPC). A user who needs both tools authenticates twice but uses the same credentials.
+True SSO (automatic token exchange between services) is a future enhancement that
+would require a token broker component.
 
 ```
 bob login [server-url]     # Discovers OIDC config, performs browser-based auth,
