@@ -891,8 +891,9 @@ bob deploy my-build --target nucleo-h743zi --duration 01:00:00
 
 Each line adds one lifecycle phase. The user does not need to understand CRD field
 names or Kubernetes resource types. `--push` means "put the artifact in a registry."
-`--deploy` means "run it on hardware." The CLI maps these to `export.destination`,
-`export.signing`, and `lease` fields on the CR.
+`--deploy` means "run it on hardware." The CLI maps these to `export.destination`
+and `lease` fields on the CR. `--sign` triggers a signing TaskRun managed by the
+controller rather than mapping to a CRD field.
 
 **Post-hoc commands: `bob push` and `bob deploy`**
 
