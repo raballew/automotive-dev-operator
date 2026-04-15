@@ -199,12 +199,37 @@ func mapPipelineRunPhase(pr *tektonv1.PipelineRun) (automotivev1alpha1.SoftwareB
 	return automotivev1alpha1.SoftwareBuildPhasePending, metav1.ConditionFalse, "Pending", "PipelineRun is pending"
 }
 
+func pipelineRunState(pr *tektonv1.PipelineRun) string {
+	for _, c := range pr.Status.Conditions {
+		if c.Type == knativeapis.ConditionSucceeded {
+			switch c.Status {
+			case corev1.ConditionTrue:
+				return "Completed"
+			case corev1.ConditionFalse:
+				return "Failed"
+			default:
+				return "Running"
+			}
+		}
+	}
+	if pr.Status.StartTime != nil {
+		return "Running"
+	}
+	return "Pending"
+}
+
 func buildStageStatuses(pr *tektonv1.PipelineRun) []automotivev1alpha1.SoftwareBuildStageStatus {
+	overallState := pipelineRunState(pr)
+
 	stages := make([]automotivev1alpha1.SoftwareBuildStageStatus, 0, len(pr.Status.ChildReferences))
-	for _, cr := range pr.Status.ChildReferences {
+	for i, cr := range pr.Status.ChildReferences {
+		state := overallState
+		if overallState == "Failed" && i < len(pr.Status.ChildReferences)-1 {
+			state = "Completed"
+		}
 		stages = append(stages, automotivev1alpha1.SoftwareBuildStageStatus{
 			Name:    cr.PipelineTaskName,
-			State:   "Created",
+			State:   state,
 			Message: fmt.Sprintf("TaskRun: %s", cr.Name),
 		})
 	}

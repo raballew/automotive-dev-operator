@@ -352,3 +352,71 @@ func TestBuildStageStatuses(t *testing.T) {
 		t.Errorf("unexpected stage names: %v", stages)
 	}
 }
+
+func TestBuildStageStatuses_SucceededPipelineRunReportsCompleted(t *testing.T) {
+	pr := prWithCondition(corev1.ConditionTrue, "Completed", "done")
+	pr.Status.PipelineRunStatusFields = tektonv1.PipelineRunStatusFields{
+		ChildReferences: []tektonv1.ChildStatusReference{
+			{Name: "tr-1", PipelineTaskName: "fetch"},
+			{Name: "tr-2", PipelineTaskName: "build"},
+		},
+	}
+
+	stages := buildStageStatuses(pr)
+	for _, s := range stages {
+		if s.State != "Completed" {
+			t.Errorf("stage %q: expected state Completed for succeeded pipeline, got %q", s.Name, s.State)
+		}
+	}
+}
+
+func TestBuildStageStatuses_FailedPipelineRunReportsFailed(t *testing.T) {
+	pr := prWithCondition(corev1.ConditionFalse, "TaskRunFailed", "build failed")
+	pr.Status.PipelineRunStatusFields = tektonv1.PipelineRunStatusFields{
+		ChildReferences: []tektonv1.ChildStatusReference{
+			{Name: "tr-1", PipelineTaskName: "fetch"},
+			{Name: "tr-2", PipelineTaskName: "build"},
+		},
+	}
+
+	stages := buildStageStatuses(pr)
+	hasFailed := false
+	for _, s := range stages {
+		if s.State == "Failed" {
+			hasFailed = true
+		}
+	}
+	if !hasFailed {
+		t.Error("expected at least one Failed stage for a failed pipeline")
+	}
+}
+
+func TestBuildStageStatuses_RunningPipelineReportsRunning(t *testing.T) {
+	now := metav1.Now()
+	pr := &tektonv1.PipelineRun{
+		Status: tektonv1.PipelineRunStatus{
+			Status: duckv1.Status{
+				Conditions: duckv1.Conditions{
+					{
+						Type:   knativeapis.ConditionSucceeded,
+						Status: corev1.ConditionUnknown,
+					},
+				},
+			},
+			PipelineRunStatusFields: tektonv1.PipelineRunStatusFields{
+				StartTime: &now,
+				ChildReferences: []tektonv1.ChildStatusReference{
+					{Name: "tr-1", PipelineTaskName: "fetch"},
+				},
+			},
+		},
+	}
+
+	stages := buildStageStatuses(pr)
+	if len(stages) != 1 {
+		t.Fatalf("expected 1 stage, got %d", len(stages))
+	}
+	if stages[0].State != "Running" {
+		t.Errorf("expected state Running, got %q", stages[0].State)
+	}
+}
