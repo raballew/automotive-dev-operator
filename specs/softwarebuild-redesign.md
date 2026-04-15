@@ -912,6 +912,396 @@ runs commands in the dev environment; `bob deploy` uses the workspace's Jumpstar
 configuration. The workspace is the developer's environment; bob and jmp are tools
 within it.
 
+### bob and jmp: shared CLI infrastructure
+
+bob and jmp are separate binaries with separate responsibilities, but they share
+infrastructure so that using both feels like one toolkit rather than two unrelated
+tools.
+
+**Shared credential store:**
+
+Both CLIs store configuration and credentials under XDG base directories:
+
+| Concern | bob | jmp | Shared? |
+|---------|-----|-----|---------|
+| Config directory | `~/.config/bob/` | `~/.config/jumpstarter/` | No (different apps) |
+| Server URL | `~/.config/bob/cli.json` | `~/.config/jumpstarter/config.yaml` | Derived (bob reads jmp config for server discovery) |
+| OIDC token cache | `~/.config/bob/oidc-token.json` | `~/.config/jumpstarter/clients/<alias>.yaml` (gRPC token) | Same OIDC provider, different token lifetimes |
+| Registry credentials | Managed server-side via SA secrets | Not applicable | N/A |
+
+The key insight is that bob and jmp authenticate against the **same OIDC provider**
+(the cluster's identity provider, typically Keycloak or Dex). bob's `login` command
+discovers the OIDC configuration from the Build API server's `/v1/auth/config`
+endpoint. jmp's client config stores the gRPC endpoint and authentication token for
+the Jumpstarter service. Both services are backed by the same identity provider,
+so a user who has authenticated with one is recognized by the other.
+
+**Shared login/logout flow:**
+
+```
+bob login [server-url]     # Discovers OIDC config, performs browser-based auth,
+                           # caches token at ~/.config/bob/oidc-token.json
+                           # If no server-url, derives from jmp config
+
+bob logout                 # Clears cached OIDC token and saved server URL
+
+jmp login <alias>          # Authenticates to Jumpstarter gRPC service,
+                           # saves client config at ~/.config/jumpstarter/clients/<alias>.yaml
+```
+
+bob's `login` command already derives the Build API server URL from the Jumpstarter
+client config (see `DeriveServerFromJumpstarter()` in the current codebase). This
+means a user who has run `jmp login` can simply run `bob login` with no arguments
+and be authenticated to the Build API. The reverse is not needed because jmp does
+not call the Build API.
+
+**Consistent flag patterns:**
+
+| Pattern | bob | jmp |
+|---------|-----|-----|
+| Output format | `-o table\|json\|yaml` | `-o table\|json\|yaml` |
+| Verbose/debug | `--verbose` | `--verbose` |
+| Insecure TLS | `--insecure` | `--insecure` |
+| Timeout | `--timeout <duration>` | `--timeout <duration>` |
+| Workspace context | `--workspace <name>` | (implicit from lease context) |
+
+Both CLIs use the same `-o` flag for output format with identical value sets. Both
+use `--insecure` for skipping TLS verification (testing only). Both use Go duration
+strings for timeout values. This consistency is enforced by convention; a shared
+library is not required because the flag surface is small.
+
+**Shared workspace context:**
+
+The Workspace CR is the shared context between bob and jmp. A workspace has:
+- A build cache PVC (used by bob for build caching)
+- A source PVC (used by bob for source upload via `bob workspace sync`)
+- A lease ID (acquired by bob's `--deploy` flag or by jmp's `jmp lease create`,
+  stored on the Workspace CR for reuse across commands)
+
+When a user runs `bob build --workspace dev --deploy rpi4`, the acquired lease ID is
+written back to the `dev` Workspace CR. A subsequent `jmp shell --workspace dev` (or
+`bob deploy --workspace dev`) can reuse that lease without re-acquiring hardware.
+
+**Artifact reference as the universal handle:**
+
+The OCI artifact reference (`oci://registry/repo@sha256:...`) is the clean interface
+between bob and jmp. bob produces it (via `bob build --push`), and jmp consumes it
+(via `jmp flash <lease> <ref>`). This reference is:
+- Immutable (digest-pinned)
+- Self-describing (OCI manifest carries format, compression, and build metadata)
+- Verifiable (Tekton Chains attestation is attached via OCI referrers API)
+- Portable (works across registries, clusters, and air-gapped environments)
+
+A CI pipeline can chain the two CLIs through this reference:
+```bash
+DIGEST=$(bob build --push quay.io/org/fw:ci --wait -o json | jq -r .artifactDigest)
+jmp flash my-lease "oci://quay.io/org/fw@${DIGEST}"
+```
+
+### Konflux integration
+
+The operator is designed to work within the Konflux ecosystem. This section maps
+Konflux components to the operator's architecture.
+
+**Tekton Chains as Pipeline Observer:**
+
+Tekton Chains runs as a separate controller in the cluster, observing completed
+TaskRuns and PipelineRuns. It is not invoked by the operator; it observes
+autonomously. The operator's responsibility is to produce observable artifacts:
+
+- Both CRDs expose `PipelineRunName`, `PushTaskRunName`, and `LeaseTaskRunName` in
+  status so that Chains knows which Tekton resources to observe.
+- The push script writes the OCI digest to a Tekton result named `artifact-digest`.
+  Chains includes this in its SLSA provenance attestation as the subject.
+- Chains attaches the attestation to the OCI artifact via the OCI Distribution Spec
+  v1.1 referrers API. The attestation manifest's `subject` field points to the
+  artifact digest stored in `BuildStatus.ArtifactDigest`.
+
+The operator does not configure Chains, does not trigger Chains, and does not read
+Chains output. This separation is intentional: Chains is a compliance observer, not
+a build participant. The operator produces artifacts with proper Tekton results;
+Chains does the rest.
+
+**Conforma as policy engine:**
+
+Conforma (formerly Enterprise Contract) evaluates policies against artifacts. It
+operates on published OCI artifacts using their digests and attestations. The
+operator's design supports Conforma by:
+
+- Producing OCI artifacts with manifest annotations carrying build metadata (distro,
+  target, architecture, builder image, source commit).
+- Ensuring Chains generates SLSA attestations that Conforma can verify.
+- Providing `ArtifactDigest` in status so that downstream Conforma evaluations can
+  reference the exact artifact.
+
+Conforma is not invoked by the operator. It is invoked by the Konflux Release Service
+or by CI pipelines as a policy gate before artifact promotion. The seven-gate pipeline
+from RHAS maps to Conforma policies: static analysis results, SCA findings, and
+compliance evidence are evaluated by Conforma as policy rules against the artifact's
+attestation metadata.
+
+**Konflux Release Service for artifact promotion:**
+
+The Konflux Release Service promotes artifacts between registries (e.g., from a
+development registry to a staging or production registry). It consumes:
+
+- The `ArtifactDigest` from `BuildStatus` to identify what to promote.
+- The Conforma policy evaluation result to determine whether promotion is allowed.
+- The target registry configuration from a Release Plan CR.
+
+The operator does not interact with the Release Service directly. The connection
+is the artifact digest: the operator produces it, stores it in status, and the
+Release Service reads it (or receives it through a CI pipeline trigger).
+
+**Quay as artifact storage:**
+
+Quay is the recommended OCI registry for the Konflux ecosystem. The operator's
+`ExportSpec.Destination` URI supports Quay via the `oci://` scheme. Quay supports:
+
+- OCI Image Manifest v1.1 with custom `artifactType` for non-container artifacts.
+- OCI Distribution Spec v1.1 referrers API for attestation discovery.
+- Tag-based attestation fallback for older registry configurations.
+- Organization-level robot accounts for automated push access (attached to the
+  build ServiceAccount as `tekton.dev/docker-*` annotated secrets).
+
+**API design decisions driven by Konflux:**
+
+| Konflux component | API design decision |
+|-------------------|-------------------|
+| Tekton Chains | `ArtifactDigest` in `BuildStatus`, Tekton result `artifact-digest` from push script. |
+| Chains (referrers) | `ExportSpec.Destination` uses OCI registry URIs so Chains can attach attestations to the artifact. |
+| Conforma | OCI manifest annotations carry build metadata; no custom attestation format needed. |
+| Release Service | `ArtifactDigest` is the correlation key for promotion requests. |
+| Quay | `oci://` URI scheme in `ExportSpec.Destination`; SA-attached push secrets. |
+
+### Secure Software Factory architecture
+
+The RHAS Secure Software Factory (SSF) describes a three-layer architecture. This
+section maps each layer to operator components and validates that the API design
+supports all three layers.
+
+**Layer 1 -- Core (Build Execution):**
+
+The Core layer runs Tekton pipelines in hardened build environments. The operator
+maps to this layer as follows:
+
+| SSF Core concern | Operator implementation |
+|-----------------|----------------------|
+| Tekton pipelines | Both CRDs create PipelineRuns with shared envelope (fetch, build, push, lease stages). |
+| Standardized stages | Common base types (BuildSpec, BuildStatus) ensure fetch/push/lease stages are identical across build types. Only the build step differs. |
+| CoreOS build environments | `RuntimeClassName` field allows specifying hardened pod runtimes (kata, gVisor). Admin-configured, not user-facing. |
+| Pluggable builder | `SoftwareBuildBuildSpec.Image` is the parameterized container. Any toolchain in any container image. |
+| Build isolation | Each build runs in its own PipelineRun with its own PVC. No shared mutable state between builds except read-only cache PVCs. |
+
+**Layer 2 -- Management (Policy and Attestation):**
+
+The Management layer provides policy enforcement, workload attestation, and node
+attestation. The operator does not implement this layer directly but produces the
+artifacts and metadata that this layer consumes:
+
+| SSF Management concern | Operator's role |
+|-----------------------|----------------|
+| Conforma policy | Operator produces OCI artifacts with metadata annotations. Conforma evaluates policies against these. |
+| SPIFFE/SPIRE workload attestation | Tekton Chains uses SPIRE for signing attestations when configured. Transparent to the operator. |
+| CoreOS node attestation | Cluster infrastructure concern. Transparent to the operator and the CRD API. |
+| SLSA provenance | Chains generates SLSA v1.0 attestations from Tekton results. Operator writes `artifact-digest`, `source-commit`, `builder-image-digest` as Tekton results. |
+
+**Layer 3 -- Distribution (Artifact Storage and Promotion):**
+
+The Distribution layer handles artifact storage, promotion, and delivery. The
+operator interacts with this layer through the export phase:
+
+| SSF Distribution concern | Operator implementation |
+|-------------------------|----------------------|
+| Quay artifact storage | `ExportSpec.Destination` pushes to Quay via oras. |
+| Artifact promotion | `ArtifactDigest` in status is consumed by Konflux Release Service for promotion decisions. |
+| Gated promotion | Not in the operator's scope. Conforma + Release Service handle promotion gates. |
+| Air-gapped distribution | `file://` scheme in `ExportSpec.Destination` supports offline artifact export. |
+
+**The seven-gate pipeline from RHAS:**
+
+The RHAS press release describes seven gates. The API does not model these as fields;
+they are expressed through the pipeline configuration and external tools:
+
+| Gate | How expressed |
+|------|--------------|
+| 1. Static code analysis (MISRA, CERT-C) | Pre-build Tekton task in the PipelineRun. Configured by the admin in the pipeline template, not by the CRD. |
+| 2. Architectural verification (Enterprise Contract) | Conforma evaluation on the source or intermediate artifacts. External to the operator. |
+| 3. SCA (dependency scanning) | Pre-build or post-build Tekton task. Configured by the admin. |
+| 4. Build (pluggable builder) | The build step. `SoftwareBuildBuildSpec.Image` + `Command`, or `AIBSpec`. |
+| 5. Virtual and physical V&V (Jumpstarter) | `LeaseSpec` on the CRD. The operator acquires a lease and runs the validation command. |
+| 6. Compliance evidence (SBOM, SLSA attestation) | Tekton Chains generates SLSA attestation. SBOM generation is a post-build task. Both are external to the CRD. |
+| 7. Release (gated promotion) | Konflux Release Service + Conforma. External to the operator. |
+
+Gates 1, 2, 3, 6, and 7 are external to the CRD API. They are pipeline-level
+concerns configured by administrators. The CRD API handles gate 4 (build) and gate 5
+(V&V). This is the correct boundary: the CRD models what the developer controls
+(what to build, where to push, what to validate), not what the platform enforces
+(policy gates, signing requirements, promotion rules).
+
+### Agentic design
+
+AI agents (LLM-based coding assistants, autonomous CI agents, PR bots) are first-class
+consumers of both CLIs. The design ensures that every operation available to a human
+developer is also available to an agent through the same interface.
+
+**Principles:**
+
+1. **Deterministic commands.** Every bob and jmp command has a predictable output
+   format when invoked with `-o json`. No interactive prompts, no pagers, no
+   terminal-dependent formatting. An agent can parse the JSON output without
+   screen-scraping.
+
+2. **Meaningful exit codes.** Exit 0 for success, exit 1 for user error (bad
+   arguments, invalid input), exit 2 for transient failure (network timeout, build
+   failure), exit 3 for permanent failure (missing permissions, invalid credentials).
+   Agents use exit codes for retry logic.
+
+3. **Idempotent operations.** `bob build` with the same source, image, command, and
+   target produces the same Build CR name (deterministic from inputs). Re-running
+   the same command does not create a duplicate build; it returns the existing build's
+   status. This prevents agents from accidentally creating duplicate builds.
+
+4. **Composable pipelines.** bob commands are designed for shell pipelines:
+   ```bash
+   DIGEST=$(bob build --push quay.io/org/fw:ci -o json --wait | jq -r .artifactDigest)
+   bob deploy "oci://quay.io/org/fw@${DIGEST}" --target nucleo-h743zi -o json --wait
+   ```
+   Each command outputs a self-contained JSON object. No command requires the output
+   of a previous command to be in a specific format beyond JSON field access.
+
+5. **No implicit state.** Commands do not rely on working directory, shell history, or
+   terminal state. All required context is provided via flags (`--workspace`,
+   `--target`, `--server`) or environment variables (`BOB_SERVER`, `BOB_WORKSPACE`).
+   Agents do not have shell state; explicit flags ensure reproducibility.
+
+**Agent workflow: PR-driven builds:**
+
+An AI agent creating a pull request uses bob as follows:
+
+```bash
+# Agent pushes code to a branch, then triggers a build
+bob build https://github.com/org/repo --ref feature-branch \
+  --image zephyr-sdk:0.16.5 --command "west build -b nucleo_h743zi" \
+  --push quay.io/org/fw:pr-42 --sign keyless \
+  -o json --wait > build_result.json
+
+# Agent checks build result
+STATUS=$(jq -r .phase build_result.json)
+DIGEST=$(jq -r .artifactDigest build_result.json)
+
+# Agent deploys to hardware for validation
+if [ "$STATUS" = "Succeeded" ]; then
+  bob deploy "oci://quay.io/org/fw@${DIGEST}" --target nucleo-h743zi \
+    -o json --wait > deploy_result.json
+fi
+```
+
+This is the same workflow a human developer would use, but driven programmatically.
+The agent does not need to understand Kubernetes, Tekton, or OCI internals. It
+uses bob as a build-and-deploy API with JSON input/output.
+
+**Same interfaces for humans, CI, and agents:**
+
+| Consumer | How they interact | What they see |
+|----------|------------------|---------------|
+| Human developer | `bob build ... --follow` | Streaming logs, colored output, progress indicators. |
+| CI pipeline | `bob build ... -o json --wait` | JSON object with status, digest, duration. Exit code for pass/fail. |
+| AI agent | `bob build ... -o json --wait` | Same JSON object as CI. Parsed programmatically. |
+| GitOps controller | Creates Build CR YAML directly | Kubernetes CRD with full field access. No CLI involved. |
+
+The CLI is the universal interface for interactive and programmatic consumers. The
+CRD is the interface for Kubernetes-native consumers (GitOps, other operators).
+Both produce the same artifacts with the same provenance metadata.
+
+### Ad-hoc vs gated builds
+
+The design supports a spectrum from throwaway developer builds to production-grade
+release pipelines. The spectrum is not a binary choice; it is a progression of
+ceremony, where each step adds auditability and assurance.
+
+**The ceremony spectrum:**
+
+| Level | What the developer does | What the platform adds | CLI example |
+|-------|------------------------|----------------------|-------------|
+| 0. Local only | Build in workspace, inspect output | Nothing (no push, no sign, no record) | `bob build --image gcc:13 --command "make"` |
+| 1. Traceable | Build from git with tracked source commit | Source commit in status, build recorded as CR | `bob build https://github.com/org/repo --image gcc:13 --command "make"` |
+| 2. Published | Push artifact to dev registry | OCI artifact with annotations, artifact digest in status | `bob build ... --push quay.io/dev/fw:latest` |
+| 3. Signed | Sign artifact after push | SLSA attestation via Chains, Sigstore signature | `bob build ... --push ... --sign keyless` |
+| 4. Validated | Deploy to hardware, run tests | Jumpstarter lease, V&V results | `bob build ... --push ... --sign ... --deploy nucleo` |
+| 5. Released | Promote to production registry | Conforma policy check, Release Service promotion | (external: Konflux Release pipeline) |
+
+**Ad-hoc builds (levels 0-1):**
+
+A developer iterating on firmware does not need to push, sign, or deploy. They run
+`bob build` with a source and a toolchain image, inspect the output, and iterate.
+The build is ephemeral: the artifact lives on the build PVC until the Build CR is
+deleted. No OCI artifact is created, no attestation is generated, no device is
+leased. The API supports this by making `export` and `lease` optional.
+
+**Gated builds (levels 2-5):**
+
+A CI pipeline adds ceremony incrementally. Each flag (`--push`, `--sign`, `--deploy`)
+adds a lifecycle phase to the build pipeline. The CRD fields mirror this: `export`
+adds the push stage, `lease` adds the deploy stage. The platform's seven gates (from
+RHAS) are not expressed as CRD fields; they are pipeline-level concerns that the
+administrator configures once. The developer's only decision is how far along the
+ceremony spectrum to go for a given build.
+
+**The same API serves both:** The key design insight is that ad-hoc and gated builds
+use the same CRD with different optional fields populated. There is no separate
+"dev build" vs "release build" API. The progressive ceremony is expressed through
+field presence, not through different resource types or different CLI commands.
+
+### Kubernetes abstraction strategy
+
+The CRD API necessarily uses Kubernetes concepts (it is a Kubernetes operator). The
+CLI must not. This section defines the boundary.
+
+**CRD fields by audience:**
+
+| Field | Audience | CLI exposure | Rationale |
+|-------|----------|-------------|-----------|
+| `architecture` | Developer | `--arch` flag | Developer chooses target architecture. |
+| `target` | Developer | `--target` flag | Developer chooses hardware target by name. |
+| `workspace` | Developer | `--workspace` flag | Developer chooses their workspace by name. |
+| `export.destination` | Developer | `--push` flag | Developer chooses where to publish. |
+| `lease.*` | Developer | `--deploy` flag (+ sub-flags) | Developer chooses to deploy to hardware. |
+| `source.*` | Developer | Positional arg + auto-detection | Developer provides source (URL or path). |
+| `build.*` | Developer | `--image`, `--command` flags | Developer provides build config. |
+| `storageClass` | Administrator | Not exposed in CLI | Admin sets cluster default or OperatorConfig default. |
+| `runtimeClassName` | Administrator | Not exposed in CLI | Admin sets in OperatorConfig or build template. |
+| `serviceAccountName` | Administrator / CI | Not exposed in CLI | Admin configures during installation. CLI uses default. |
+| `buildCachePVC` | Advanced user / CI | `--cache-pvc` (optional) | Usually resolved from workspace. Exposed for override. |
+
+**CLI error messages:**
+
+CLI error messages must use user-facing language, not Kubernetes terminology:
+
+| Kubernetes concept | CLI terminology |
+|-------------------|----------------|
+| Build CR not found | "Build 'foo' not found" |
+| PipelineRun failed | "Build failed" (with logs) |
+| PVC creation failed | "Could not allocate storage for build" |
+| ServiceAccount missing | "Build credentials not configured. Run 'bob login' or contact your administrator." |
+| Namespace not found | "Workspace 'foo' not found" |
+| RBAC forbidden | "Permission denied. Contact your administrator." |
+| CRD not installed | "Build service not available. Contact your administrator." |
+
+**bob does not require kubectl:**
+
+bob communicates with the Build API server (an HTTP REST API), not with the
+Kubernetes API server directly. The Build API server is a purpose-built facade
+that:
+- Accepts OIDC tokens from `bob login`
+- Creates and manages Build CRs on behalf of the user
+- Streams TaskRun logs via a WebSocket endpoint
+- Serves artifact downloads via an HTTP file server
+- Returns JSON responses with user-facing field names
+
+Users never need `kubectl`, `oc`, or kubeconfig files. bob only needs the Build API
+server URL (saved via `bob login`) and an OIDC token (cached after authentication).
+
 ### Extensibility analysis
 
 The API must accommodate future use cases without field additions:
