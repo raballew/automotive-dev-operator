@@ -233,6 +233,10 @@ func (r *OperatorConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 			log.Error(err, "Failed to cleanup OSBuilds")
 			return ctrl.Result{}, err
 		}
+		if err := r.cleanupSoftwareBuilds(ctx, config); err != nil {
+			log.Error(err, "Failed to cleanup SoftwareBuilds")
+			return ctrl.Result{}, err
+		}
 		log.Info("Removing finalizer")
 		controllerutil.RemoveFinalizer(config, finalizerName)
 		if err := r.Update(ctx, config); err != nil {
