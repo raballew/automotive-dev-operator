@@ -1309,7 +1309,7 @@ CLI must not. This section defines the boundary.
 | `storageClass` | Administrator | Not exposed in CLI | Admin sets cluster default or OperatorConfig default. |
 | `runtimeClassName` | Administrator | Not exposed in CLI | Admin sets in OperatorConfig or build template. |
 | `serviceAccountName` | Administrator / CI | Not exposed in CLI | Admin configures during installation. CLI uses default. |
-| `buildCachePVC` | Advanced user / CI | `--cache-pvc` (optional) | Usually resolved from workspace. Exposed for override. |
+| `buildCachePVC` | Advanced user / CI | `--cache` (optional) | Usually resolved from workspace. Exposed for override. |
 
 **CLI error messages:**
 
