@@ -747,7 +747,7 @@ bob build <source>                 # produce artifact from source
     --sign [keyless|<secret>]      # also sign the artifact
     --deploy [<target>]            # also deploy to device
     --workspace <name>             # workspace context
-    --cache-pvc <name>             # build cache PVC
+    --cache <name>                 # build cache (named volume for reuse across builds)
     -o <path>                      # download artifact locally
     -f, --follow                   # follow build logs (default: true)
     -w, --wait                     # wait for completion
@@ -796,11 +796,11 @@ bob workspace ...                  # developer workspace management
 | `bob build` | `--sign` | Sign the artifact after push. `keyless` uses Sigstore/Fulcio; a secret name uses a local key. | Controller creates a signing TaskRun after push. |
 | `bob build` | `--deploy` | Deploy artifact to hardware after push. Adds the validate lifecycle phase. | `lease` (resolved from OperatorConfig target). |
 | `bob build` | `--workspace` | Associate the build with a named workspace for cache and lease reuse. | `workspace` |
-| `bob build` | `--cache-pvc` | Explicit build cache PVC name. Usually inferred from workspace. | `buildCachePVC` |
+| `bob build` | `--cache` | Named build cache for reuse across builds. Usually inferred from workspace. | `buildCachePVC` |
 | `bob build` | `-o <path>` | Download the build artifact to a local path after completion. | CLI downloads via Build API file server. |
 | `bob build` | `--follow` | Stream build logs to the terminal. Default: true for interactive, false for `-o json`. | CLI streams Tekton TaskRun logs via Build API. |
 | `bob build` | `--wait` | Block until the build completes. Implied by `--follow`. Useful with `-o json` for CI. | CLI polls Build CR status. |
-| `bob push` | `<build-name>` | Name of a completed build whose artifact should be published. | Reads artifact from build PVC, triggers push pipeline step. |
+| `bob push` | `<build-name>` | Name of a completed build whose artifact should be published. | Reads artifact from build storage, triggers push pipeline step. |
 | `bob push` | `<dest>` | Registry destination URI. | `export.destination` |
 | `bob push` | `--sign` | Sign during push (same as `bob build --sign`). | Signing TaskRun. |
 | `bob deploy` | `<build-name>` | Name of a published build, or a bare OCI artifact reference. | Reads `status.artifactDigest`, acquires lease. |
@@ -814,14 +814,14 @@ bob workspace ...                  # developer workspace management
 | `bob show` | `<build-name>` | Display provenance: source commit, toolchain image, artifact digest, attestation link. | Reads Build CR status fields. |
 | `bob show` | `-o` | Output format (same as `bob list -o`). | CLI formatting only. |
 | `bob logs` | `<build-name>` | Stream or replay build logs. | Reads Tekton TaskRun logs via Build API. |
-| `bob download` | `<build-name>` | Download artifact from the build PVC to a local path. | CLI downloads via Build API file server. |
+| `bob download` | `<build-name>` | Download artifact from the build storage to a local path. | CLI downloads via Build API file server. |
 | `bob download` | `-o <path>` | Local destination path. | CLI writes to local filesystem. |
-| `bob delete` | `<build-name>` | Delete the Build CR and associated resources (PipelineRun, PVC). | Deletes Build CR; controller garbage-collects owned resources. |
-| `bob workspace` | `create` | Create a new development workspace with cache PVC and optional dev environment. | Creates Workspace CR. |
+| `bob delete` | `<build-name>` | Delete the build and its associated resources. | Deletes Build CR; controller garbage-collects owned resources. |
+| `bob workspace` | `create` | Create a new development workspace with build cache and optional dev environment. | Creates Workspace CR. |
 | `bob workspace` | `list` | List workspaces. | Lists Workspace CRs. |
-| `bob workspace` | `show` | Show workspace details (cache PVC, active leases, recent builds). | Reads Workspace CR status. |
+| `bob workspace` | `show` | Show workspace details (cache, active leases, recent builds). | Reads Workspace CR status. |
 | `bob workspace` | `delete` | Delete workspace and its resources. | Deletes Workspace CR. |
-| `bob workspace` | `sync` | Upload local source to workspace PVC. | CLI uploads via Build API. |
+| `bob workspace` | `sync` | Upload local source to workspace storage. | CLI uploads via Build API. |
 | `bob workspace` | `exec` | Run a command in the workspace dev environment. | Creates a pod via Build API. |
 | `bob workspace` | `shell` | Open an interactive shell in the workspace dev environment. | `exec` with `/bin/bash`. |
 
