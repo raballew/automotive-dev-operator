@@ -261,7 +261,9 @@ func (r *OperatorConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 				statusChanged = true
 			}
 			if statusChanged {
-				_ = r.Status().Update(ctx, config)
+				if updateErr := r.Status().Update(ctx, config); updateErr != nil {
+					log.Error(updateErr, "Failed to update status after OSBuilds deploy failure")
+				}
 			}
 			return ctrl.Result{}, err
 		}
@@ -280,7 +282,9 @@ func (r *OperatorConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 				statusChanged = true
 			}
 			if statusChanged {
-				_ = r.Status().Update(ctx, config)
+				if updateErr := r.Status().Update(ctx, config); updateErr != nil {
+					log.Error(updateErr, "Failed to update status after OSBuilds cleanup failure")
+				}
 			}
 			return ctrl.Result{}, err
 		}
@@ -300,7 +304,9 @@ func (r *OperatorConfigReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 				statusChanged = true
 			}
 			if statusChanged {
-				_ = r.Status().Update(ctx, config)
+				if updateErr := r.Status().Update(ctx, config); updateErr != nil {
+					log.Error(updateErr, "Failed to update status after SoftwareBuilds deploy failure")
+				}
 			}
 			return ctrl.Result{}, err
 		}
