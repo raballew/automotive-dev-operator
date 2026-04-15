@@ -742,6 +742,7 @@ bob login [server-url]             # authenticate and save server endpoint
 bob logout                         # clear cached credentials and server
 
 bob build <source>                 # produce artifact from source
+    --revision <rev>               # git revision (branch, tag, commit)
     --image <builder>              # builder container image
     --command <cmd>                # build command
     --arch <arch>                  # target architecture
@@ -790,6 +791,7 @@ bob workspace ...                  # developer workspace management
 | `bob login` | `[server-url]` | Authenticate to the Build API server. If omitted, derived from Jumpstarter config. | Saves to `~/.config/bob/cli.json`, performs OIDC flow, caches token. |
 | `bob logout` | (none) | Clear cached OIDC tokens and saved server URL. | Deletes `~/.config/bob/cli.json` and token cache. |
 | `bob build` | `<source>` | Source code location (directory, git URL, or AIB manifest path). Determines build type via auto-detection. | `source.git.url` or `source.pvc` or `aib.manifest` |
+| `bob build` | `--revision` | Git revision (branch, tag, or commit SHA) to build. When omitted, the repository's default branch (HEAD) is used. Only applicable when source is a git URL. | `source.git.revision` |
 | `bob build` | `--image` | Toolchain container for the build step. Required for SoftwareBuild, ignored for ImageBuild (AIB provides its own). | `build.image` |
 | `bob build` | `--command` | Build command to run inside the toolchain container. Required for SoftwareBuild. | `build.command` |
 | `bob build` | `--arch` | Target CPU architecture. Determines cross-compilation and multi-arch manifest. | `architecture` |
@@ -1219,7 +1221,7 @@ An AI agent creating a pull request uses bob as follows:
 
 ```bash
 # Agent pushes code to a branch, then triggers a build
-bob build https://github.com/org/repo --ref feature-branch \
+bob build https://github.com/org/repo --revision feature-branch \
   --image zephyr-sdk:0.16.5 --command "west build -b nucleo_h743zi" \
   --push quay.io/org/fw:pr-42 --sign keyless \
   -o json --wait > build_result.json
