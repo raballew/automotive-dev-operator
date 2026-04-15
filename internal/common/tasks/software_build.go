@@ -2,7 +2,9 @@ package tasks
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	automotivev1alpha1 "github.com/centos-automotive-suite/automotive-dev-operator/api/v1alpha1"
@@ -241,6 +243,15 @@ func parsePVCSize(config *BuildConfig) string {
 	return softwareBuildPVCSize
 }
 
+func containsPathTraversal(path string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
+}
+
 func buildWorkspaceBinding(sb *automotivev1alpha1.SoftwareBuild, pvcSize string) []tektonv1.WorkspaceBinding {
 	if sb.Spec.Source.Type == automotivev1alpha1.SoftwareBuildSourcePVC && sb.Spec.Source.PVC != nil {
 		wb := tektonv1.WorkspaceBinding{
@@ -249,8 +260,9 @@ func buildWorkspaceBinding(sb *automotivev1alpha1.SoftwareBuild, pvcSize string)
 				ClaimName: sb.Spec.Source.PVC.ClaimName,
 			},
 		}
-		if sb.Spec.Source.PVC.Path != "" && sb.Spec.Source.PVC.Path != "/" {
-			wb.SubPath = sb.Spec.Source.PVC.Path
+		p := sb.Spec.Source.PVC.Path
+		if p != "" && p != "/" && !containsPathTraversal(p) {
+			wb.SubPath = p
 		}
 		return []tektonv1.WorkspaceBinding{wb}
 	}

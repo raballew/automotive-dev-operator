@@ -82,6 +82,7 @@ type SoftwareBuildGitSource struct {
 }
 
 // SoftwareBuildPVCSource references an existing PVC.
+// +kubebuilder:validation:XValidation:rule="!self.path.contains('..')",message="path must not contain '..'"
 type SoftwareBuildPVCSource struct {
 	// +kubebuilder:validation:MinLength=1
 	ClaimName string `json:"claimName"`

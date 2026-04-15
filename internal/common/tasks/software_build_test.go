@@ -477,6 +477,32 @@ func TestGenerateSoftwareBuildPipelineRun_NoServiceAccountByDefault(t *testing.T
 	}
 }
 
+func TestGenerateSoftwareBuildPipelineRun_PVCSourcePathTraversalRejected(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+	}{
+		{"double dot segment", "../../etc"},
+		{"mid-path traversal", "foo/../../../etc"},
+		{"trailing double dot", "foo/.."},
+		{"bare double dot", ".."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sb := newTestSoftwareBuild()
+			sb.Spec.Source = automotivev1alpha1.SoftwareBuildSourceSpec{
+				Type: automotivev1alpha1.SoftwareBuildSourcePVC,
+				PVC:  &automotivev1alpha1.SoftwareBuildPVCSource{ClaimName: "my-workspace", Path: tc.path},
+			}
+			pr := GenerateSoftwareBuildPipelineRun(sb, nil, "")
+			ws := pr.Spec.Workspaces[0]
+			if strings.Contains(ws.SubPath, "..") {
+				t.Errorf("path traversal should be rejected but SubPath is %q", ws.SubPath)
+			}
+		})
+	}
+}
+
 func TestGenerateSoftwareBuildPipelineRun_PerStageImage(t *testing.T) {
 	sb := newTestSoftwareBuild()
 	sb.Spec.Stages.Build.Image = "gcc:14"
