@@ -252,6 +252,13 @@ through an exporter), and release or persist the lease. The same mechanism cover
 - Running validation test suites on leased hardware
 - Multi-ECU interaction scenarios via multiple leases
 
+`ClientConfigSecretRef` is the name of a Kubernetes Secret containing the Jumpstarter
+client configuration (gRPC endpoint and authentication credentials). The controller
+mounts this secret into the lease TaskRun. This field exists on the CRD rather than
+OperatorConfig because different workspaces or teams may use different Jumpstarter
+instances (e.g., a team-local lab vs a shared CI lab). When omitted, the controller
+falls back to `OperatorConfig.Jumpstarter.DefaultClientConfigSecretRef`.
+
 `Cmd` is a template string. The controller replaces `${IMAGE}` with the OCI reference
 at the export destination (including the `@sha256:...` digest for reproducibility).
 
@@ -402,6 +409,27 @@ type ImageBuildStatus struct {
 }
 ```
 
+**ImageBuildStatus field rationale:**
+
+- `Phase`: Build lifecycle phase (`Pending`, `Building`, `Uploading`, `Pushing`,
+  `Leasing`, `Succeeded`, `Failed`). ImageBuild includes `Uploading` because it runs
+  a file server for artifact download. SoftwareBuild does not have this phase.
+  Phase is a domain concern, not shared infrastructure (see "Phase is not in the
+  common base" below).
+
+- `PVCName`: Name of the PVC holding the build output. Used by the file server to
+  serve artifact downloads (the `bob download` command). The controller creates this
+  PVC and records its name so the artifact serving route can mount it.
+
+- `AIBImageUsed`: Pinned digest of the AIB builder image used for the build.
+  Provenance anchor: records the exact tool version that produced the artifact. The
+  equivalent field for SoftwareBuild is `RuntimeImageUsed`.
+
+- `BuilderImageUsed`: Pinned digest of the bootc builder image (when `aib.mode` is
+  `bootc`). AIB uses a separate builder container for bootc builds. This field
+  records which builder was used for reproducibility. Not applicable to
+  SoftwareBuild.
+
 `AIBSpec` retains its current fields (`distro`, `target`, `mode`, `manifest`,
 `manifestFileName`, `image`, `builderImage`, `rebuildBuilder`, `inputFilesServer`,
 `containerRef`, `customDefs`, `aibExtraArgs`) unchanged. AIB is a complex domain tool
@@ -516,6 +544,14 @@ type SoftwareBuildStatus struct {
 The discriminated union (`type` + optional `git`/`pvc`) is clean and extensible. Future
 source types (e.g., OCI artifact containing source, S3 archive) can add a new branch
 without breaking existing CRs.
+
+- `Type`: Discriminator field (`git` or `pvc`). Determines which source sub-struct is
+  used. A string with validation rather than an enum, for extensibility.
+- `Git.URL`: Repository URL. The fetch-source Tekton task clones this.
+- `Git.Revision`: Branch, tag, or commit SHA. Defaults to `HEAD` when omitted.
+- `PVC.ClaimName`: Name of an existing PVC containing source code (e.g., a workspace
+  PVC populated by `bob workspace sync`).
+- `PVC.Path`: Subdirectory within the PVC. Defaults to root when omitted.
 
 `CredentialsSecretRef` is removed from `SoftwareBuildGitSource`. Git credentials are
 attached to the ServiceAccount as `tekton.dev/git-*` annotated secrets.
