@@ -146,7 +146,11 @@ func GenerateSoftwareBuildPipelineRun(sb *automotivev1alpha1.SoftwareBuild, conf
 
 	pvcSize := parsePVCSize(config)
 
-	prName := fmt.Sprintf("%s-gen%d", sb.Name, sb.Generation)
+	uidPrefix := string(sb.UID)
+	if len(uidPrefix) > 8 {
+		uidPrefix = uidPrefix[:8]
+	}
+	prName := fmt.Sprintf("%s-%s-gen%d", sb.Name, uidPrefix, sb.Generation)
 
 	pr := &tektonv1.PipelineRun{
 		TypeMeta: metav1.TypeMeta{APIVersion: "tekton.dev/v1", Kind: "PipelineRun"},

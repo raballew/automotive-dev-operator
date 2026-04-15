@@ -188,10 +188,27 @@ func TestGenerateSoftwareBuildPipelineRun_FallbackNamespace(t *testing.T) {
 func TestGenerateSoftwareBuildPipelineRun_DeterministicName(t *testing.T) {
 	sb := newTestSoftwareBuild()
 	sb.Generation = 5
+	sb.UID = "abcdef01-2345-6789-abcd-ef0123456789"
 	pr := GenerateSoftwareBuildPipelineRun(sb, nil, "")
 
-	if pr.Name != "test-build-gen5" {
-		t.Errorf("expected deterministic name test-build-gen5, got %q", pr.Name)
+	if pr.Name != "test-build-abcdef01-gen5" {
+		t.Errorf("expected deterministic name test-build-abcdef01-gen5, got %q", pr.Name)
+	}
+}
+
+func TestGenerateSoftwareBuildPipelineRun_DifferentUIDsDifferentNames(t *testing.T) {
+	sb1 := newTestSoftwareBuild()
+	sb1.UID = "aaaaaaaa-1111-1111-1111-111111111111"
+	sb1.Generation = 1
+	pr1 := GenerateSoftwareBuildPipelineRun(sb1, nil, "")
+
+	sb2 := newTestSoftwareBuild()
+	sb2.UID = "bbbbbbbb-2222-2222-2222-222222222222"
+	sb2.Generation = 1
+	pr2 := GenerateSoftwareBuildPipelineRun(sb2, nil, "")
+
+	if pr1.Name == pr2.Name {
+		t.Errorf("PipelineRun names should differ for different UIDs, both got %q", pr1.Name)
 	}
 }
 
