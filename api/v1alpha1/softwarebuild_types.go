@@ -94,7 +94,7 @@ type SoftwareBuildPVCSource struct {
 // +kubebuilder:validation:XValidation:rule="self.type != 'git' || has(self.git)",message="git source details required when type is git"
 // +kubebuilder:validation:XValidation:rule="self.type != 'pvc' || has(self.pvc)",message="pvc source details required when type is pvc"
 type SoftwareBuildSourceSpec struct {
-	// +kubebuilder:validation:Enum=git;pvc
+	// +kubebuilder:validation:MinLength=1
 	Type SoftwareBuildSourceType `json:"type"`
 	// +optional
 	Git *SoftwareBuildGitSource `json:"git,omitempty"`
@@ -123,7 +123,7 @@ type SoftwareBuildPipelineStages struct {
 
 // SoftwareBuildDestinationSpec describes where artifacts go.
 type SoftwareBuildDestinationSpec struct {
-	// +kubebuilder:validation:Enum=sharedFolder
+	// +kubebuilder:validation:MinLength=1
 	Type SoftwareBuildDestinationType `json:"type"`
 	// +optional
 	Path string `json:"path,omitempty"`
