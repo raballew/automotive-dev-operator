@@ -184,13 +184,12 @@ func buildPipelineRunParams(sb *automotivev1alpha1.SoftwareBuild, globalImage st
 	fetchCommand := sb.Spec.Stages.Fetch.Command
 	if sb.Spec.Source.Type == automotivev1alpha1.SoftwareBuildSourceGit && sb.Spec.Source.Git != nil {
 		revision := sb.Spec.Source.Git.Revision
-		if revision == "" {
-			revision = "main"
+		var gitClone string
+		if revision != "" && safeGitRefRe.MatchString(revision) {
+			gitClone = fmt.Sprintf("git clone --branch '%s' --single-branch '%s' src\n", revision, sb.Spec.Source.Git.URL)
+		} else {
+			gitClone = fmt.Sprintf("git clone '%s' src\n", sb.Spec.Source.Git.URL)
 		}
-		if !safeGitRefRe.MatchString(revision) {
-			revision = "main"
-		}
-		gitClone := fmt.Sprintf("git clone --branch '%s' --single-branch '%s' src\n", revision, sb.Spec.Source.Git.URL)
 		fetchCommand = gitClone + fetchCommand
 	}
 

@@ -74,7 +74,6 @@ type SoftwareBuildGitSource struct {
 	// +kubebuilder:validation:Pattern=`^https?://[^\s;|&$'"]+$`
 	URL string `json:"url"`
 	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9._/-]+$`
-	// +kubebuilder:default=main
 	Revision string `json:"revision,omitempty"`
 	// CredentialsSecretRef references a secret for private repo access (not yet implemented).
 	// +optional

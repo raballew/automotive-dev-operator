@@ -406,8 +406,11 @@ func TestGenerateSoftwareBuildPipelineRun_GitSourceDefaultRevision(t *testing.T)
 
 	for _, p := range pr.Spec.Params {
 		if p.Name == testFetchCommand {
-			if !strings.Contains(p.Value.StringVal, "'main'") {
-				t.Errorf("fetchCommand should default to main revision, got %q", p.Value.StringVal)
+			if strings.Contains(p.Value.StringVal, "--branch") {
+				t.Errorf("empty revision should clone without --branch (HEAD), got %q", p.Value.StringVal)
+			}
+			if !strings.Contains(p.Value.StringVal, "git clone") {
+				t.Errorf("fetchCommand should contain git clone, got %q", p.Value.StringVal)
 			}
 			return
 		}
@@ -431,8 +434,8 @@ func TestGenerateSoftwareBuildPipelineRun_UnsafeRevisionSanitized(t *testing.T) 
 			if strings.Contains(p.Value.StringVal, "rm -rf") {
 				t.Errorf("unsafe revision should be sanitized, got %q", p.Value.StringVal)
 			}
-			if !strings.Contains(p.Value.StringVal, "'main'") {
-				t.Errorf("unsafe revision should fall back to main, got %q", p.Value.StringVal)
+			if strings.Contains(p.Value.StringVal, "--branch") {
+				t.Errorf("unsafe revision should clone without --branch, got %q", p.Value.StringVal)
 			}
 			return
 		}
