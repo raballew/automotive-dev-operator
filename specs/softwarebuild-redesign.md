@@ -824,6 +824,8 @@ bob workspace ...                  # developer workspace management
 | `bob workspace` | `list` | List workspaces. | Lists Workspace CRs. |
 | `bob workspace` | `show` | Show workspace details (cache, active leases, recent builds). | Reads Workspace CR status. |
 | `bob workspace` | `delete` | Delete workspace and its resources. | Deletes Workspace CR. |
+| `bob workspace` | `start` | Start a stopped workspace, provisioning its dev environment pod and restoring PVC mounts. | Sets Workspace CR `.spec.running = true`; controller creates the dev pod. |
+| `bob workspace` | `stop` | Stop a running workspace, releasing its dev environment pod while preserving PVCs. Saves compute resources during idle periods. | Sets Workspace CR `.spec.running = false`; controller deletes the dev pod. |
 | `bob workspace` | `sync` | Upload local source to workspace storage. | CLI uploads via Build API. |
 | `bob workspace` | `exec` | Run a command in the workspace dev environment. | Creates a pod via Build API. |
 | `bob workspace` | `shell` | Open an interactive shell in the workspace dev environment. | `exec` with `/bin/bash`. |
