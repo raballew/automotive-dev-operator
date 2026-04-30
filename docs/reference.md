@@ -209,6 +209,82 @@ caib image show <build-name> [flags]
 | `--token` | `$CAIB_TOKEN` | Bearer token |
 | `-o`, `--output` | `table` | Output format: `table`, `json`, `yaml` |
 
+### image logs
+
+Follow the log output of an active or completed build.
+
+```sh
+caib image logs <build-name> [flags]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--server` | `$CAIB_SERVER` | Build API server URL |
+| `--token` | `$CAIB_TOKEN` | Bearer token |
+| `--timeout` | `60` | Timeout in minutes |
+
+### image token
+
+Request a fresh, short-lived registry token for a completed build that used the internal OpenShift registry.
+
+```sh
+caib image token <build-name> [flags]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--server` | `$CAIB_SERVER` | Build API server URL |
+| `--token` | `$CAIB_TOKEN` | Bearer token |
+
+### image delete
+
+Delete an ImageBuild and its associated resources (PipelineRuns, TaskRuns, PVCs, Secrets).
+
+```sh
+caib image delete <build-name> [flags]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--server` | `$CAIB_SERVER` | Build API server URL |
+| `--token` | `$CAIB_TOKEN` | Bearer token |
+
+### image cancel
+
+Cancel an in-progress build by cancelling its Tekton PipelineRun.
+
+```sh
+caib image cancel <build-name> [flags]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--server` | `$CAIB_SERVER` | Build API server URL |
+| `--token` | `$CAIB_TOKEN` | Bearer token |
+
+### image flash
+
+Flash a disk image from an OCI registry to a hardware device via Jumpstarter.
+
+```sh
+caib image flash <oci-registry-reference> [flags]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--server` | `$CAIB_SERVER` | Build API server URL |
+| `--token` | `$CAIB_TOKEN` | Bearer token |
+| `--client` | (auto-detected) | Path to Jumpstarter client config file |
+| `-n`, `--name` | (auto-generated) | Name for the flash job |
+| `-t`, `--target` | | Target platform for exporter lookup |
+| `--exporter` | | Direct exporter selector (alternative to `--target`) |
+| `--lease-duration` | `03:00:00` | Device lease duration (HH:MM:SS) |
+| `--lease` | | Existing Jumpstarter lease name |
+| `--flash-cmd` | | Override flash command |
+| `--registry-auth-file` | | Path to Docker/Podman auth file |
+| `-f`, `--follow` | `false` | Follow flash logs |
+| `-w`, `--wait` | `true` | Wait for flash to complete |
+
 ## Build API Endpoints
 
 The Build API is a REST server exposed via an OpenShift Route. All endpoints require authentication (Bearer token).
