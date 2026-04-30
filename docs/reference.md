@@ -215,14 +215,42 @@ The Build API is a REST server exposed via an OpenShift Route. All endpoints req
 
 For the full OpenAPI specification, see [openapi.yaml](openapi.yaml).
 
+**Build routes (`/v1/builds`):**
+
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/v1/builds` | List all builds |
 | `POST` | `/v1/builds` | Create a new build |
 | `GET` | `/v1/builds/{name}` | Get build details |
 | `GET` | `/v1/builds/{name}/logs` | Stream build logs |
-| `GET` | `/v1/builds/{name}/artifacts` | Download build artifacts |
-| `POST` | `/v1/builds/{name}/upload` | Upload files for a build |
+| `GET` | `/v1/builds/{name}/progress` | Get build progress |
+| `GET` | `/v1/builds/{name}/template` | Get build template |
+| `POST` | `/v1/builds/{name}/uploads` | Upload files for a build |
+| `POST` | `/v1/builds/{name}/token` | Create a registry token for the build |
+| `POST` | `/v1/builds/{name}/cancel` | Cancel an in-progress build |
+| `DELETE` | `/v1/builds/{name}` | Delete a build |
+
+**Flash routes (`/v1/flash`):**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/v1/flash` | Create a flash job |
+| `GET` | `/v1/flash` | List flash jobs |
+| `GET` | `/v1/flash/{name}` | Get flash job details |
+| `GET` | `/v1/flash/{name}/logs` | Stream flash job logs |
+
+**Other route groups:**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/v1/config` | Get operator configuration |
+| `POST` | `/v1/container-builds` | Create a container build |
+| `GET` | `/v1/container-builds` | List container builds |
+| `GET` | `/v1/container-builds/{name}` | Get container build details |
+| `POST` | `/v1/container-builds/{name}/upload` | Upload files for a container build |
+| `GET` | `/v1/container-builds/{name}/logs` | Stream container build logs |
+
+Additional route groups for sealed operations, workspaces, and catalog publishing are registered dynamically. See [openapi.yaml](openapi.yaml) for the complete specification.
 
 ## Environment Variables
 
