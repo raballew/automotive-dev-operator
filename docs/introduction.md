@@ -19,13 +19,15 @@ Key capabilities:
 
 ### Custom Resources
 
-The operator introduces three custom resources into your OpenShift cluster:
+The operator introduces three primary custom resources into your OpenShift cluster, along with four additional resources for container builds, image resealing, catalog publishing, and workspaces.
 
 **ImageBuild** is the primary resource. It represents a single automotive OS image build job. When you create an ImageBuild, the operator provisions a Tekton PipelineRun that executes the build, handles artifact export, and optionally flashes the result to hardware. An ImageBuild progresses through phases: Pending, Uploading, Building, Pushing, Flashing, and finally Completed or Failed.
 
 **Image** represents a built image with location metadata. After a successful build, an Image resource is created that records where the built artifact is stored (container registry URL, digest), its architecture, format, and provenance information linking back to the source ImageBuild.
 
 **OperatorConfig** is a cluster-wide singleton that configures the operator's behavior. It controls which optional components are deployed (OS builds, Build API), sets default container images, configures build timeouts, storage classes, Jumpstarter integration, monitoring, and tracing.
+
+The operator also manages **ContainerBuild** (standalone container image builds), **ImageReseal** (TPM-based image resealing), **CatalogImage** (catalog publishing), and **Workspace** (persistent build workspaces) resources. See [Architecture](architecture.md) for details on all resource types.
 
 ### Build Types
 
